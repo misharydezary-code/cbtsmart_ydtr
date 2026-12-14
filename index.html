@@ -24,13 +24,15 @@
                 }
             }
 
-            // Cek parameter URL ?api=https://script.google.com/macros/s/.../exec
+            // Cek parameter URL ?api=... hanya jika gas-config.js belum dikonfigurasi
             try {
-                const params = new URLSearchParams(window.location.search || '');
-                const paramUrl = params.get('api') || params.get('gas') || '';
-                const cleanParam = normalizeGasUrl(paramUrl);
-                if (cleanParam && /\/exec$/i.test(cleanParam)) {
-                    localStorage.setItem(STORAGE_KEY, cleanParam);
+                if (!normalizeGasUrl(window.CBT_GAS_API_URL || '')) {
+                    const params = new URLSearchParams(window.location.search || '');
+                    const paramUrl = params.get('api') || params.get('gas') || '';
+                    const cleanParam = normalizeGasUrl(paramUrl);
+                    if (cleanParam && /\/exec$/i.test(cleanParam)) {
+                        localStorage.setItem(STORAGE_KEY, cleanParam);
+                    }
                 }
             } catch (e) { }
 
@@ -123,6 +125,7 @@
                     const bodyStr = JSON.stringify({ rpc: true, action: methodName, args: args || [] });
                     let rawText = '';
                     let parsed = null;
+                    const fetchStartedAt = Date.now();
                     try {
                         // text/plain adalah simple CORS request agar browser tidak mengirim preflight OPTIONS ke GAS
                         const resp = await fetch(apiUrl, {
@@ -139,7 +142,10 @@
                         parsed = JSON.parse(trimmed);
                     } catch (postErr) {
                         const serializedArgs = JSON.stringify(args || []);
-                        if (serializedArgs.length <= 1400 && !/Execute as/i.test(postErr.message || '')) {
+                        const elapsedMs = Date.now() - fetchStartedAt;
+                        // Jangan auto-retry JSONP untuk submitJawaban jika POST sudah sempat terkirim (>1.5 detik) agar tidak terjadi duplikasi jawaban
+                        const allowJsonpFallback = (methodName !== 'submitJawaban') || (elapsedMs < 1500);
+                        if (allowJsonpFallback && serializedArgs.length <= 1400 && !/Execute as/i.test(postErr.message || '')) {
                             const fallbackResult = await invokeJsonpRpc(apiUrl, methodName, args || []);
                             if (typeof successCb === 'function') successCb(fallbackResult, userObj);
                             return;
@@ -4535,12 +4541,6 @@
                             style="color: #333333; transition: transform 0.2s;" title="TikTok"><i
                                 class="fab fa-tiktok"></i></a>
                     </div>
-                    <div id="gasServerLinkWrap" style="margin-top: 12px; display: none;">
-                        <button type="button" onclick="openGasApiConfigModal()"
-                            style="background: transparent; border: 1px dashed #94a3b8; color: #64748b; padding: 4px 10px; border-radius: 999px; font-size: 11px; cursor: pointer;">
-                            <i class="fas fa-plug"></i> Pengaturan Koneksi Backend GAS
-                        </button>
-                    </div>
                 </div>
             </div>
         </div>
@@ -4989,10 +4989,6 @@
                 return;
             }
 
-            if (window.__cbtRuntimeMode === 'static-https') {
-                const linkWrap = document.getElementById('gasServerLinkWrap');
-                if (linkWrap) linkWrap.style.display = 'block';
-            }
             if (window.__cbtRuntimeMode === 'static-https' && typeof window.getGasApiUrl === 'function' && !window.getGasApiUrl()) {
                 if (typeof openGasApiConfigModal === 'function') openGasApiConfigModal();
                 showNotification('Harap hubungkan URL Backend Google Apps Script (/exec) terlebih dahulu.', true);
@@ -5228,10 +5224,6 @@
 
             if (bootstrapLoaded || bootstrapInFlight) return;
 
-            if (window.__cbtRuntimeMode === 'static-https') {
-                const linkWrap = document.getElementById('gasServerLinkWrap');
-                if (linkWrap) linkWrap.style.display = 'block';
-            }
             if (window.__cbtRuntimeMode === 'static-https' && typeof window.getGasApiUrl === 'function' && !window.getGasApiUrl()) {
                 window.guruLoadError = true;
                 setKelasLoadErrorState('Hubungkan URL Backend GAS (/exec)');
@@ -8274,10 +8266,6 @@
                 return;
             }
 
-            if (window.__cbtRuntimeMode === 'static-https') {
-                const linkWrap = document.getElementById('gasServerLinkWrap');
-                if (linkWrap) linkWrap.style.display = 'block';
-            }
             if (window.__cbtRuntimeMode === 'static-https' && typeof window.getGasApiUrl === 'function' && !window.getGasApiUrl()) {
                 if (typeof openGasApiConfigModal === 'function') openGasApiConfigModal();
                 showNotification('Harap hubungkan URL Backend Google Apps Script (/exec) terlebih dahulu.', true);
@@ -9126,7 +9114,7 @@
             <div style="display: flex; justify-content: center; gap: 12px; margin-top: 25px;">
                 <button onclick="closeConfirmModal()"
                     style="padding: 12px 25px; border-radius: 8px; border: none; cursor: pointer; background: #e0e0e0; font-size: 15px; font-weight: bold; color: #333; transition: all 0.2s;">Tidak</button>
-                <button onclick="prosesSelesaiUjian()"
+                <button id="btnConfirmSubmitYes" onclick="prosesSelesaiUjian()"
                     style="padding: 12px 25px; border-radius: 8px; border: none; background: #48c774; color: white; cursor: pointer; font-size: 15px; font-weight: bold; transition: all 0.2s; box-shadow: 0 4px 10px rgba(72,199,116,0.3);">Ya,
                     Selesai</button>
             </div>
@@ -9811,6 +9799,10 @@
         let cheatDetected = false;
         let examDisqualified = false;
         let submitInProgress = false;
+        let examCompletedSubmitted = false;
+        let sessionViolationHistory = [];
+        let examSessionUid = '';
+        let lastCheatSubmitAt = 0;
         let closeAttempts = 0;
         let lastCloseAttempt = 0;
         let canCloseWindow = false;
@@ -9921,6 +9913,8 @@
                 jawaban: jawaban,
                 waktuTersisa: waktuTersisa,
                 urutanSoalAcak: window.urutanSoalAcak || null,
+                violationHistory: Array.isArray(sessionViolationHistory) ? sessionViolationHistory : [],
+                examSessionUid: examSessionUid || '',
                 timestamp: Date.now()
             };
             localStorage.setItem(key, JSON.stringify(state));
@@ -9950,6 +9944,12 @@
                         }
                         if (state.urutanSoalAcak && Array.isArray(state.urutanSoalAcak)) {
                             window.urutanSoalAcak = state.urutanSoalAcak;
+                        }
+                        if (Array.isArray(state.violationHistory)) {
+                            sessionViolationHistory = state.violationHistory;
+                        }
+                        if (state.examSessionUid) {
+                            examSessionUid = state.examSessionUid;
                         }
                         return true;
                     } else {
@@ -10938,6 +10938,11 @@
                 ujianAktif = true;
                 cheatDetected = false;
                 examDisqualified = false;
+                submitInProgress = false;
+                examCompletedSubmitted = false;
+                lastCheatSubmitAt = 0;
+                sessionViolationHistory = [];
+                examSessionUid = Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
                 canCloseWindow = false;
                 unloadSubmitted = false;
                 unloadAttempts = 0;
@@ -10987,6 +10992,13 @@
                     loaded = loadStateLocally();
                 } catch (e) {
                     console.error('loadStateLocally error:', e);
+                }
+
+                if (window.portalUnlockedViolation) {
+                    if (!Array.isArray(sessionViolationHistory) || sessionViolationHistory.length === 0) {
+                        recordSessionViolation('Melanjutkan ujian setelah buka blokir (Unlock Token)');
+                    }
+                    window.portalUnlockedViolation = false;
                 }
 
                 const limitWaktu = parseInt(m.waktuUjian, 10) || 90;
@@ -11987,10 +11999,12 @@
 
                 unloadAttempts++;
 
-                // Submit data setiap kali ada percobaan unload
-                if (currentUser && !unloadSubmitted) {
+                // Submit data hanya jika belum sedang/sudah selesai dan belum disubmit oleh handleCheat
+                if (currentUser && !unloadSubmitted && !examDisqualified && !submitInProgress && !examCompletedSubmitted) {
                     unloadSubmitted = true;
-                    submitCheatData(`Diskualifikasi - Browser Ditutup Paksa (Percobaan #${unloadAttempts})`);
+                    const unloadReason = `Diskualifikasi - Browser Ditutup Paksa (Percobaan #${unloadAttempts})`;
+                    recordSessionViolation(unloadReason);
+                    submitCheatData(unloadReason, true);
                 }
 
                 // Custom message untuk setiap percobaan
@@ -12290,8 +12304,30 @@
             } catch (e) { }
         }
 
+        function recordSessionViolation(reason) {
+            const cleanReason = (reason || 'Pelanggaran terdeteksi').toString().trim();
+            if (!Array.isArray(sessionViolationHistory)) sessionViolationHistory = [];
+            if (cleanReason && sessionViolationHistory[sessionViolationHistory.length - 1] !== cleanReason) {
+                sessionViolationHistory.push(cleanReason);
+            } else if (cleanReason && sessionViolationHistory.length === 0) {
+                sessionViolationHistory.push(cleanReason);
+            }
+            try { saveStateLocally(); } catch (e) { }
+        }
+
+        function getFormattedViolationStatus(latestReason) {
+            const list = Array.isArray(sessionViolationHistory) ? sessionViolationHistory.filter(Boolean) : [];
+            if (list.length > 1) {
+                return `Terdeteksi (${list.length}x): ${list.join('; ')}`;
+            }
+            if (list.length === 1) {
+                return `Terdeteksi: ${list[0]}`;
+            }
+            return latestReason ? `Terdeteksi: ${latestReason}` : 'Normal';
+        }
+
         function handleCheat(reason) {
-            if (!ujianAktif && examDisqualified) return; // Jangan spam jika sudah diskul
+            if (!ujianAktif || examDisqualified || submitInProgress || examCompletedSubmitted) return; // Jangan spam jika tidak aktif / sudah diskul / sedang submit
 
             cheatDetected = true;
             examDisqualified = true;
@@ -12300,6 +12336,8 @@
             ujianAktif = false;
             clearInterval(timerInterval);
             releaseWakeLock();
+
+            recordSessionViolation(reason);
 
             try {
                 playCheatAlarm(reason);
@@ -12312,8 +12350,8 @@
             if (reasonElement) reasonElement.textContent = `Penyebab: ${reason}`;
             if (warning) warning.style.display = 'flex';
 
-            // Submit violation secara otomatis
-            submitCheatData(reason);
+            // Submit violation secara otomatis (single-channel)
+            submitCheatData(reason, false);
 
             // Tampilkan modal unlock token secara langsung
             showUnlockTokenModal(`Kecurangan: ${reason}`, null);
@@ -12340,8 +12378,14 @@
             selesaiUjian();
         }
 
-        function submitCheatData(reason) {
-            if (!currentUser) return;
+        function submitCheatData(reason, isPageUnload = false) {
+            if (!currentUser || submitInProgress || examCompletedSubmitted) return;
+
+            const now = Date.now();
+            if (!isPageUnload && (now - lastCheatSubmitAt < 3000)) {
+                return;
+            }
+            lastCheatSubmitAt = now;
 
             let jawabanDetail = jawaban.map(j => j || null);
 
@@ -12355,10 +12399,18 @@
                 jawabanDetail = originalOrderJawaban;
             }
 
+            if (!examSessionUid) {
+                examSessionUid = Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+            }
+
             const data = {
                 namaSiswa: currentUser,
                 jawabanDetail: jawabanDetail,
-                statusKecurangan: `Terdeteksi: ${reason}`,
+                statusKecurangan: getFormattedViolationStatus(reason),
+                isCheatAutoSave: true,
+                isFinalSubmit: false,
+                violationCount: Array.isArray(sessionViolationHistory) ? sessionViolationHistory.length : 1,
+                submissionId: `cheat_${currentUser}_${window.activeMapel ? window.activeMapel.nama : ''}_${examSessionUid}_${now}`,
                 mapelNama: window.activeMapel ? window.activeMapel.nama : null,
                 mapelKelas: window.activeMapel ? window.activeMapel.kelas : null,
                 sheetTujuan: window.activeMapel ? window.activeMapel.sheetTujuan : null,
@@ -12372,19 +12424,19 @@
             // Log ke console
             console.log('Sending cheat data:', reason);
 
-            // 1. Coba dengan Beacon API / keepalive POST (jika SCRIPT_URL atau GAS_API_URL tersedia)
+            // Gunakan SATU jalur pengiriman agar tidak terjadi double-submit ke backend
             const beaconTarget = SCRIPT_URL || (typeof window.getGasApiUrl === 'function' ? window.getGasApiUrl() : '');
-            if (beaconTarget) {
+            if (isPageUnload && beaconTarget && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
                 try {
                     const beaconPayload = JSON.stringify({ rpc: true, action: 'submitJawaban', args: [data] });
                     const blob = new Blob([beaconPayload], { type: 'text/plain;charset=utf-8' });
-                    navigator.sendBeacon(beaconTarget, blob);
+                    const sent = navigator.sendBeacon(beaconTarget, blob);
+                    if (sent) return;
                 } catch (e) {
                     console.log('Beacon failed:', e);
                 }
             }
 
-            // 2. Coba dengan google.script.run
             try {
                 google.script.run
                     .withFailureHandler(err => console.error(err))
@@ -16364,7 +16416,7 @@
                     }
                 });
             }
-            const sudahUjianCount = dataRows.length; // total submit yang terekam
+            const sudahUjianCount = (namaIdx !== -1) ? sudahUjianSet.size : dataRows.length; // hitung siswa unik yang sudah ujian
 
             // 6. Tentukan siapa saja yang BELUM ujian
             let belumUjianList = [];
@@ -16385,14 +16437,22 @@
             const belumUjianCount = belumUjianList.length;
             const totalSiswaCount = Math.max(targetSiswa.length, sudahUjianCount + belumUjianCount);
 
-            // Hitung indikasi kecurangan berdasarkan data hasil ujian (kolom Status Kecurangan)
+            // Hitung indikasi kecurangan berdasarkan data hasil ujian (kolom Status Kecurangan, unik per siswa)
             const statusIdx = headerRow.findIndex(h => h && h.toString().toLowerCase().includes('status kecurangan'));
             let curangSiswaNames = [];
             if (statusIdx !== -1 && namaIdx !== -1) {
-                curangSiswaNames = dataRows.filter(r => {
+                const seenCurang = new Set();
+                dataRows.forEach(r => {
                     const status = r[statusIdx];
-                    return status && status.toString().trim() !== '' && status.toString().trim().toLowerCase() !== 'normal';
-                }).map(r => r[namaIdx]);
+                    if (status && status.toString().trim() !== '' && status.toString().trim().toLowerCase() !== 'normal') {
+                        const rawName = r[namaIdx];
+                        const normName = normalizeName(rawName);
+                        if (normName && !seenCurang.has(normName)) {
+                            seenCurang.add(normName);
+                            curangSiswaNames.push(rawName);
+                        }
+                    }
+                });
             }
             const kecuranganCount = curangSiswaNames.length;
             const kecuranganNames = curangSiswaNames;
@@ -17338,6 +17398,15 @@
         }
 
         function prosesSelesaiUjian() {
+            if (submitInProgress || examCompletedSubmitted) return;
+            submitInProgress = true;
+
+            const btnConfirmYes = document.getElementById('btnConfirmSubmitYes');
+            if (btnConfirmYes) {
+                btnConfirmYes.disabled = true;
+                btnConfirmYes.innerHTML = '<i class="fas fa-spinner fa-spin" style="margin-right: 6px;"></i>Mengirim...';
+            }
+
             closeConfirmModal();
 
             ujianAktif = false;
@@ -17373,10 +17442,22 @@
                 jawabanDetail = originalOrderJawaban;
             }
 
+            if (!examSessionUid) {
+                examSessionUid = Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+            }
+            const hasSessionViolations = Array.isArray(sessionViolationHistory) && sessionViolationHistory.length > 0;
+            const finalStatusKecurangan = hasSessionViolations
+                ? `Pernah Terdeteksi (${sessionViolationHistory.length}x): ${sessionViolationHistory.join('; ')}`
+                : 'Normal';
+
             const data = {
                 namaSiswa: currentUser,
                 jawabanDetail: jawabanDetail,
-                statusKecurangan: 'Normal',
+                statusKecurangan: finalStatusKecurangan,
+                isCheatAutoSave: false,
+                isFinalSubmit: true,
+                violationCount: hasSessionViolations ? sessionViolationHistory.length : 0,
+                submissionId: `final_${currentUser}_${m ? m.nama : ''}_${examSessionUid}`,
                 mapelNama: m ? m.nama : null,
                 mapelKelas: m ? m.kelas : null,
                 sheetTujuan: m ? m.sheetTujuan : null,
@@ -17391,12 +17472,18 @@
 
             google.script.run
                 .withSuccessHandler(function (res) {
+                    submitInProgress = false;
+                    if (btnConfirmYes) {
+                        btnConfirmYes.disabled = false;
+                        btnConfirmYes.innerHTML = 'Ya, Selesai';
+                    }
                     if (btnSelesai) {
                         btnSelesai.disabled = false;
                         btnSelesai.innerHTML = '<i class="fas fa-flag-checkered" style="margin-right: 10px;"></i>Selesai Ujian';
                     }
 
                     if (res && res.success) {
+                        examCompletedSubmitted = true;
                         clearStateLocally();
                         if (typeof stopExamCameraMonitor === 'function') {
                             stopExamCameraMonitor();
@@ -17436,6 +17523,11 @@
                     }
                 })
                 .withFailureHandler(function (err) {
+                    submitInProgress = false;
+                    if (btnConfirmYes) {
+                        btnConfirmYes.disabled = false;
+                        btnConfirmYes.innerHTML = 'Ya, Selesai';
+                    }
                     if (btnSelesai) {
                         btnSelesai.disabled = false;
                         btnSelesai.innerHTML = '<i class="fas fa-flag-checkered" style="margin-right: 10px;"></i>Selesai Ujian';
@@ -17485,6 +17577,12 @@
             currentUserKelas = '';
             currentUserLinkFoto = '';
             currentUserRole = '';
+            submitInProgress = false;
+            examCompletedSubmitted = false;
+            sessionViolationHistory = [];
+            examSessionUid = '';
+            lastCheatSubmitAt = 0;
+            window.portalUnlockedViolation = false;
             window.currentUserMenu = '';
             window.portalScoreMapels = [];
             renderPetunjukFotoSiswa('', '', '');
@@ -18361,6 +18459,7 @@
                             showNotification('Akses ujian dikembalikan. Silakan lanjut mengerjakan.', true);
                         } else {
                             // Kondisi Portal: Jalankan setup ujian (yang tertinggal karena bypass)
+                            window.portalUnlockedViolation = true;
                             const selectedMapel = window.activeMapel;
                             if (selectedMapel) {
                                 try {
@@ -19805,6 +19904,10 @@
 
     <script>
         function openGasApiConfigModal() {
+            // Jika URL backend sudah dikunci lewat gas-config.js, cegah perubahan dari UI publik
+            if (typeof window.normalizeGasApiUrl === 'function' && window.normalizeGasApiUrl(window.CBT_GAS_API_URL || '')) {
+                return;
+            }
             const modal = document.getElementById('gasApiConfigModal');
             const input = document.getElementById('gasApiUrlInput');
             const statusEl = document.getElementById('gasApiTestStatus');
