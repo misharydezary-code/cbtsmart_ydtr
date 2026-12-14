@@ -8332,13 +8332,14 @@
                             }
 
                             const totalSoal = pg + essay;
-                            let countIS = 0, countPGM = 0, countBS = 0, countMJD = 0, countPGActual = 0, countEssay = 0;
+                            let countIS = 0, countPGM = 0, countBS = 0, countMJD = 0, countSJT = 0, countPGActual = 0, countEssay = 0;
                             for (let k = 1; k <= totalSoal; k++) {
                                 const t = configMap[k] || (k > pg ? 'ESSAY' : 'PG');
                                 if (t === 'IS' || t === 'ISIAN') countIS++;
                                 else if (t.startsWith('PGM')) countPGM++;
                                 else if (t.startsWith('BS')) countBS++;
                                 else if (t.startsWith('MJD')) countMJD++;
+                                else if (t === 'SJT' || t.startsWith('SJT')) countSJT++;
                                 else if (t === 'PG') countPGActual++;
                                 else if (t === 'ESSAY' || t === 'ES') countEssay++;
                             }
@@ -8348,6 +8349,7 @@
                             if (countPGM > 0) descParts.push(`${countPGM} soal pilihan ganda majemuk`);
                             if (countBS > 0) descParts.push(`${countBS} soal benar/salah`);
                             if (countMJD > 0) descParts.push(`${countMJD} soal menjodohkan`);
+                            if (countSJT > 0) descParts.push(`${countSJT} soal SJT (pilihan berbobot)`);
                             if (countPGActual > 0) descParts.push(`${countPGActual} soal pilihan ganda`);
                             if (countEssay > 0) descParts.push(`${countEssay} soal essay`);
                             else if (essay > 0 && !selectedMapel.konfigurasiSoal) descParts.push(`${essay} soal essay`);
@@ -8359,6 +8361,8 @@
                             let formatText = '<i class="fas fa-marker"></i> Format soal: ';
                             if (countIS === totalSoal) {
                                 formatText += 'Isian Singkat (Poin Keseluruhan 100%)';
+                            } else if (countSJT === totalSoal) {
+                                formatText += 'Pilihan Berbobot SJT (Poin Keseluruhan 100%)';
                             } else if (countPGActual === totalSoal) {
                                 formatText += 'Pilihan Ganda (Poin Keseluruhan 100%)';
                             } else {
@@ -8606,10 +8610,19 @@
                         </select>
                     </div>
                     <div class="input-group" style="margin-top: 15px;" id="addMapelKunciContainer">
-                        <label style="font-weight: bold; margin-bottom: 5px; display: block;">Kunci Jawaban</label>
+                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 5px; flex-wrap: wrap;">
+                            <label style="font-weight: bold; margin: 0;">Kunci Jawaban</label>
+                            <button type="button" onclick="document.getElementById('importKunciSjtMapelInput').click()"
+                                style="padding: 4px 10px; background: #0d9488; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 11.5px; font-weight: 600;"
+                                title="Import file Excel Kunci & Bobot SJT (NO, KUNCI, Bobot A-E)">
+                                <i class="fas fa-file-excel"></i> Import Kunci SJT (.xlsx)
+                            </button>
+                            <input type="file" id="importKunciSjtMapelInput" accept=".xlsx,.xls" style="display: none;"
+                                onchange="handleImportKunciSjtMapel(this)">
+                        </div>
                         <input type="text" id="addMapelKunci"
                             style="width: 100%; padding: 10px; border: 2px solid #e0e0e0; border-radius: 8px;"
-                            placeholder="Contoh: A,B,C,D,E,...">
+                            placeholder="Contoh: A,B,C,D,E atau SJT: A:1|B:3|C:4|D:0|E:2, ...">
                     </div>
                     <div class="input-group" style="margin-top: 15px;" id="addMapelPDFContainer">
                         <label style="font-weight: bold; margin-bottom: 5px; display: block;">Link Soal PDF
@@ -8620,10 +8633,10 @@
                     </div>
                     <div class="input-group" style="margin-top: 15px;">
                         <label style="font-weight: bold; margin-bottom: 5px; display: block;">Konfig Soal (Khusus
-                            PG/BS/MJD/IS)</label>
+                            PG/SJT/BS/MJD/IS)</label>
                         <input type="text" id="addMapelKonfig"
                             style="width: 100%; padding: 10px; border: 2px solid #e0e0e0; border-radius: 8px;"
-                            placeholder="Contoh: 1-10:PG, 11-15:PGM, 16-20:IS, 21-25:Essay">
+                            placeholder="Contoh: 1-25:SJT atau 1-10:PG, 11-15:PGM, 16-20:IS">
                     </div>
                 </div>
             </div>
@@ -8757,6 +8770,7 @@
                     style="padding: 8px 12px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 13.5px; min-width: 130px;">
                     <option value="">Semua Tipe</option>
                     <option value="PG">PG</option>
+                    <option value="SJT">SJT (Berbobot)</option>
                     <option value="PGM">PGM</option>
                     <option value="BS">BS</option>
                     <option value="MJD">MJD</option>
@@ -8825,11 +8839,13 @@
             <!-- Panduan Singkat Format Word & Excel -->
             <div
                 style="font-size: 12.5px; line-height: 1.55; background: #eef2ff; border: 1px solid #c7d2fe; color: #312e81; border-radius: 8px; padding: 10px 14px; margin-bottom: 14px;">
-                <div><strong>Semua Tipe Soal:</strong> <code>PG</code> (Pilihan Ganda), <code>PGM</code> (Majemuk,
+                <div><strong>Semua Tipe Soal:</strong> <code>PG</code> (Pilihan Ganda), <code>SJT</code> (Pilihan Berbobot,
+                    kunci: <code>A:1|B:3|C:4|D:0|E:2</code> atau kolom <code>Bobot A</code>–<code>Bobot E</code>), <code>PGM</code> (Majemuk,
                     kunci: <code>AC</code>), <code>BS</code> (Benar/Salah, kunci: <code>BSBS</code>), <code>MJD</code>
                     (Menjodohkan, kunci: <code>BCAD</code>), <code>IS</code> (Isian Singkat, kunci: <code>42</code> atau
                     <code>10|SEPULUH</code>), <code>Essay</code> (kunci: <code>-</code>).
                 </div>
+                <div style="margin-top: 4px;"><strong>Import Khusus Kunci SJT:</strong> File Excel kunci berbobot (berisi kolom <code>NO</code> &amp; <code>Bobot A</code>–<code>Bobot E</code> tanpa Teks Soal) dapat langsung di-upload untuk mengisi/memperbarui kunci &amp; tipe <code>SJT</code> pada soal yang sudah ada.</div>
                 <div style="margin-top: 4px;"><strong>Link Gambar / Video / Audio:</strong> Di Excel isi kolom
                     <code>Link Media</code>; di Word tulis baris <code>Media: https://...</code> (atau
                     <code>Gambar:</code> / <code>Video:</code>). Mendukung link Gambar langsung, Google Drive
@@ -8917,6 +8933,7 @@
                         style="width: 100%; padding: 10px; border: 2px solid #e0e0e0; border-radius: 8px;"
                         onchange="toggleFormSoalOpsi()">
                         <option value="PG">Pilihan Ganda</option>
+                        <option value="SJT">SJT (Pilihan Berbobot)</option>
                         <option value="PGM">Pilihan Ganda Majemuk</option>
                         <option value="BS">Benar / Salah</option>
                         <option value="MJD">Menjodohkan</option>
@@ -11231,7 +11248,7 @@
                     <div class="soal-header">
                         <h3>
                             <i class="fas fa-flask" style="color: #1e3c72;"></i>
-                            Soal ${noSoal} ${isEssay ? '(Essay)' : (isIsian ? '(Isian Singkat)' : (tipeSoal.startsWith('PGM') ? '(Pilihan Ganda Majemuk)' : (tipeSoal.startsWith('BS') ? '(Benar / Salah)' : (tipeSoal.startsWith('MJD') ? '(Menjodohkan)' : '(Pilihan Ganda)'))))}
+                            Soal ${noSoal} ${isEssay ? '(Essay)' : (isIsian ? '(Isian Singkat)' : (tipeSoal.startsWith('SJT') ? '(SJT / Pilihan Berbobot)' : (tipeSoal.startsWith('PGM') ? '(Pilihan Ganda Majemuk)' : (tipeSoal.startsWith('BS') ? '(Benar / Salah)' : (tipeSoal.startsWith('MJD') ? '(Menjodohkan)' : '(Pilihan Ganda)')))))}
                         </h3>
                         <div>
                             <button class="btn-nav-small" onclick="gantiSoal(${Math.max(0, index - 1)})" ${index === 0 ? 'disabled' : ''}>
@@ -13027,6 +13044,110 @@
                 containerPG.style.display = 'none';
                 containerEssay.style.display = 'none';
             }
+        }
+
+        function extractSheetRowsSmart(sheet) {
+            if (!sheet || typeof XLSX === 'undefined') return [];
+            const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+            if (!Array.isArray(matrix) || matrix.length === 0) return [];
+
+            let headerRowIdx = 0;
+            const scanLimit = Math.min(matrix.length, 15);
+            for (let r = 0; r < scanLimit; r++) {
+                const cells = (matrix[r] || []).map(c => (c === null || c === undefined) ? '' : String(c).trim().toLowerCase());
+                const nonEmpty = cells.filter(Boolean);
+                if (nonEmpty.length < 2) continue;
+                const hasQuestionHeader = cells.some(c => c === 'teks soal' || c === 'pertanyaan' || c === 'soal' || c === 'no soal');
+                const hasSjtHeader = cells.some(c => /^bobot\s*[a-o]$/i.test(c)) && cells.some(c => c === 'no' || c === 'nomor' || c === 'no soal' || c === 'kunci' || c === 'kunci jawaban');
+                if (hasQuestionHeader || hasSjtHeader) {
+                    headerRowIdx = r;
+                    break;
+                }
+            }
+
+            const headers = (matrix[headerRowIdx] || []).map((h, i) => {
+                const txt = (h === null || h === undefined) ? '' : String(h).trim();
+                return txt || (`__COL_${i}`);
+            });
+
+            const rows = [];
+            for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+                const rowArr = matrix[r] || [];
+                if (!rowArr.some(v => v !== null && v !== undefined && String(v).trim() !== '')) continue;
+                const obj = {};
+                headers.forEach((h, cIdx) => {
+                    obj[h] = rowArr[cIdx] !== undefined && rowArr[cIdx] !== null ? rowArr[cIdx] : '';
+                });
+                rows.push(obj);
+            }
+            return rows;
+        }
+
+        function buildSjtKeyFromRowWeights(normRow) {
+            const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O'];
+            const pairs = [];
+            letters.forEach(l => {
+                const rawW = normRow['bobot ' + l.toLowerCase()] ?? normRow['bobot_' + l.toLowerCase()] ?? normRow['bobot' + l.toLowerCase()];
+                if (rawW !== undefined && rawW !== null && String(rawW).trim() !== '') {
+                    const num = parseFloat(String(rawW).trim().replace(',', '.'));
+                    if (!isNaN(num)) {
+                        pairs.push(`${l}:${num}`);
+                    }
+                }
+            });
+            return pairs.length > 0 ? pairs.join('|') : '';
+        }
+
+        function handleImportKunciSjtMapel(input) {
+            const file = input && input.files ? input.files[0] : null;
+            if (!file) return;
+            if (typeof XLSX === 'undefined') {
+                showNotification('Library Excel sedang dimuat, coba lagi sebentar.', true);
+                input.value = '';
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                try {
+                    const wb = XLSX.read(e.target.result, { type: 'array' });
+                    const firstSheet = wb.Sheets[wb.SheetNames[0]];
+                    const rows = extractSheetRowsSmart(firstSheet);
+                    const parsed = [];
+                    rows.forEach((row, idx) => {
+                        const norm = {};
+                        Object.keys(row || {}).forEach(k => {
+                            norm[k.toString().trim().toLowerCase()] = row[k];
+                        });
+                        const noRaw = norm['no soal'] ?? norm['no'] ?? norm['nomor'] ?? (idx + 1);
+                        const noNum = parseInt(noRaw, 10);
+                        const sjtKey = buildSjtKeyFromRowWeights(norm);
+                        const fallbackKey = normalizeImportKunci('SJT', norm['kunci jawaban'] ?? norm['kunci'] ?? norm['jawaban'] ?? '');
+                        const finalKey = sjtKey || fallbackKey;
+                        if (!isNaN(noNum) && noNum > 0 && finalKey) {
+                            parsed.push({ no: noNum, kunci: finalKey });
+                        }
+                    });
+                    if (parsed.length === 0) {
+                        showNotification('Tidak ditemukan kolom Bobot A–E / Kunci SJT yang valid pada file Excel.', true);
+                        return;
+                    }
+                    parsed.sort((a, b) => a.no - b.no);
+                    const kunciEl = document.getElementById('addMapelKunci');
+                    const konfigEl = document.getElementById('addMapelKonfig');
+                    const pgEl = document.getElementById('addMapelPG');
+                    const essayEl = document.getElementById('addMapelEssay');
+                    if (kunciEl) kunciEl.value = parsed.map(item => item.kunci).join(', ');
+                    if (konfigEl) konfigEl.value = parsed.length === 1 ? `${parsed[0].no}:SJT` : `${parsed[0].no}-${parsed[parsed.length - 1].no}:SJT`;
+                    if (pgEl) pgEl.value = parsed.length;
+                    if (essayEl) essayEl.value = 0;
+                    showNotification(`Berhasil membaca ${parsed.length} kunci SJT berbobot (Konfig: ${konfigEl ? konfigEl.value : ''}).`);
+                } catch (err) {
+                    showNotification('Gagal membaca file Excel kunci SJT: ' + err.message, true);
+                } finally {
+                    input.value = '';
+                }
+            };
+            reader.readAsArrayBuffer(file);
         }
 
         function submitAddMapel() {
@@ -15851,11 +15972,45 @@
             return { headerRow, idxNama, pgStartIndex, pgEndIndex, totalPG, getTipe, getKunci, hideInactiveEssay, hiddenColIndices, visibleColIndices };
         }
 
+        function parseSjtWeightsClient(kunciRaw) {
+            const raw = (kunciRaw || '').toString().trim().toUpperCase();
+            if (!raw) return null;
+            const weights = {};
+            const letters = 'ABCDEFGHIJKLMNO';
+            const pairRegex = /([A-O])\s*[:=]\s*(-?\d+(?:[.,]\d+)?)/g;
+            let match;
+            let count = 0;
+            while ((match = pairRegex.exec(raw)) !== null) {
+                const val = parseFloat(match[2].replace(',', '.'));
+                if (!isNaN(val)) {
+                    weights[match[1]] = val;
+                    count++;
+                }
+            }
+            if (count === 0) {
+                const parts = raw.split(/[|;\s/]+/).map(p => p.trim()).filter(Boolean);
+                if (parts.length >= 2 && parts.every(p => /^-?\d+(?:[.,]\d+)?$/.test(p))) {
+                    parts.forEach((p, idx) => {
+                        if (idx < letters.length) {
+                            weights[letters[idx]] = parseFloat(p.replace(',', '.'));
+                            count++;
+                        }
+                    });
+                }
+            }
+            if (count === 0) return null;
+            let maxWeight = -Infinity;
+            Object.keys(weights).forEach(opt => {
+                if (weights[opt] > maxWeight) maxWeight = weights[opt];
+            });
+            return { weights, maxWeight: maxWeight > 0 ? maxWeight : 0 };
+        }
+
         function evaluateAnalysisCell(tipeSoal, kunci, rawCell) {
             const rawStr = (rawCell === null || rawCell === undefined) ? '' : rawCell.toString().trim();
             const isEmpty = rawStr === '' || rawStr === '-' || rawStr.replace(/_/g, '').replace(/-/g, '').trim() === '';
-            if (isEmpty) return { isEmpty: true, isBenar: false, text: rawStr || '-' };
-            if (!kunci) return { isEmpty: false, isBenar: false, text: rawStr.toUpperCase() };
+            if (isEmpty) return { isEmpty: true, isBenar: false, points: 0, text: rawStr || '-' };
+            if (!kunci) return { isEmpty: false, isBenar: false, points: 0, text: rawStr.toUpperCase() };
 
             const tipe = (tipeSoal || 'PG').toString().trim().toUpperCase();
             const k = kunci.toString().toUpperCase().replace(/\s/g, '');
@@ -15863,6 +16018,23 @@
             const j = jRaw.replace(/\s/g, '').replace(/_/g, '');
 
             let isBenar = false;
+            if (tipe === 'SJT' || tipe.startsWith('SJT')) {
+                const sjtSpec = parseSjtWeightsClient(kunci);
+                const optMatch = jRaw.match(/^([A-O])(?:\b|[.)\s]|$)/);
+                const ansLetter = optMatch ? optMatch[1] : j.replace(/[^A-O]/g, '').charAt(0);
+                if (sjtSpec && sjtSpec.maxWeight > 0) {
+                    const earnedW = (ansLetter && sjtSpec.weights[ansLetter] !== undefined) ? sjtSpec.weights[ansLetter] : 0;
+                    const normPts = Math.max(0, Math.min(1, earnedW / sjtSpec.maxWeight));
+                    const isBest = earnedW === sjtSpec.maxWeight;
+                    return {
+                        isEmpty: false,
+                        isBenar: isBest,
+                        isPartial: !isBest && earnedW > 0,
+                        points: normPts,
+                        text: `${ansLetter || jRaw} (${earnedW}/${sjtSpec.maxWeight})`
+                    };
+                }
+            }
             if (tipe.startsWith('BS') || tipe.startsWith('MJD')) {
                 const kSeq = tipe.startsWith('BS') ? k.replace(/[^BS]/g, '') : k.replace(/[^A-O]/g, '');
                 if (kSeq.length > 0 && j.length >= kSeq.length) {
@@ -15883,7 +16055,7 @@
                 const kRaw = kunci.toString().trim().toUpperCase();
                 isBenar = j === k || jRaw.startsWith(kRaw + '.') || jRaw.startsWith(kRaw + ' ') || jRaw.startsWith(kRaw + ')');
             }
-            return { isEmpty: false, isBenar, text: jRaw };
+            return { isEmpty: false, isBenar, points: isBenar ? 1 : 0, text: jRaw };
         }
 
         function onRegradeModePenilaianChange() {
@@ -16171,11 +16343,15 @@
                                     td.style.color = '#856404';
                                     td.textContent = evalRes.text;
                                 } else if (evalRes.isBenar) {
-                                    td.style.backgroundColor = '#d4edda'; // Hijau (benar)
+                                    td.style.backgroundColor = '#d4edda'; // Hijau (benar / bobot maks)
                                     td.style.color = '#155724';
                                     td.textContent = evalRes.text;
+                                } else if (evalRes.isPartial) {
+                                    td.style.backgroundColor = '#e0f2fe'; // Biru muda (bobot parsial SJT)
+                                    td.style.color = '#075985';
+                                    td.textContent = evalRes.text;
                                 } else {
-                                    td.style.backgroundColor = '#f8d7da'; // Merah (salah)
+                                    td.style.backgroundColor = '#f8d7da'; // Merah (salah / bobot 0)
                                     td.style.color = '#721c24';
                                     td.textContent = evalRes.text;
                                 }
@@ -16222,9 +16398,8 @@
                     for (let i = 0; i < activeColCount; i++) {
                         const qNum = i + 1;
                         const cell = row[pgStartIndex + i];
-                        if (evaluateAnalysisCell(getTipe(qNum), getKunci(qNum), cell).isBenar) {
-                            correctCounts[i]++;
-                        }
+                        const er = evaluateAnalysisCell(getTipe(qNum), getKunci(qNum), cell);
+                        correctCounts[i] += (er.points !== undefined ? er.points : (er.isBenar ? 1 : 0));
                     }
                 });
 
@@ -16245,7 +16420,7 @@
                 }
 
                 for (let i = 0; i < activeColCount; i++) {
-                    const count = correctCounts[i];
+                    const count = Math.round(correctCounts[i] * 100) / 100;
                     const percent = totalSiswaStats > 0 ? (count / totalSiswaStats) * 100 : 0;
                     const percentStr = percent.toFixed(2) + '%';
 
@@ -16710,9 +16885,8 @@
                     for (let i = 0; i < activeColCount; i++) {
                         const qNum = i + 1;
                         const cell = row[pgStartIndex + i];
-                        if (evaluateAnalysisCell(getTipe(qNum), getKunci(qNum), cell).isBenar) {
-                            correctCounts[i]++;
-                        }
+                        const er = evaluateAnalysisCell(getTipe(qNum), getKunci(qNum), cell);
+                        correctCounts[i] += (er.points !== undefined ? er.points : (er.isBenar ? 1 : 0));
                     }
                 });
 
@@ -16728,7 +16902,7 @@
                 }
 
                 for (let i = 0; i < activeColCount; i++) {
-                    const count = correctCounts[i];
+                    const count = Math.round(correctCounts[i] * 100) / 100;
                     const percent = totalSiswaStats > 0 ? (count / totalSiswaStats) * 100 : 0;
 
                     let kategoriStr = '';
@@ -18624,6 +18798,7 @@
                 const tipeUp = (soal.tipe || '').toUpperCase();
                 if (tipeUp === 'IS' || tipeUp === 'ISIAN') badgeBg = '#fd7e14';
                 else if (tipeUp === 'ESSAY' || tipeUp === 'ES') badgeBg = '#6c757d';
+                else if (tipeUp === 'SJT' || tipeUp.startsWith('SJT')) badgeBg = '#0d9488';
                 else if (tipeUp.startsWith('PGM')) badgeBg = '#20c997';
                 else if (tipeUp.startsWith('BS')) badgeBg = '#17a2b8';
                 else if (tipeUp.startsWith('MJD')) badgeBg = '#6f42c1';
@@ -18676,6 +18851,7 @@
         function normalizeTipeSoalImport(raw) {
             const s = (raw || '').toString().trim().toUpperCase();
             if (!s || s === 'PG' || s.includes('PILIHAN GANDA') && !s.includes('MAJEMUK')) return 'PG';
+            if (s === 'SJT' || s.startsWith('SJT') || s.includes('BERBOBOT')) return 'SJT';
             if (s === 'PGM' || s.includes('MAJEMUK') || s.includes('KOMPLEKS')) return 'PGM';
             if (s === 'BS' || s.includes('BENAR') || s.includes('SALAH')) return 'BS';
             if (s === 'MJD' || s.includes('JODOH')) return 'MJD';
@@ -18689,6 +18865,23 @@
             const raw = (rawKunci || '').toString().trim();
             if (!raw || raw === '-' || t === 'Essay') return '';
             const up = raw.toUpperCase();
+            if (t === 'SJT') {
+                const letters = 'ABCDEFGHIJKLMNO';
+                const pairs = [];
+                const pairRegex = /([A-O])\s*[:=]\s*(-?\d+(?:[.,]\d+)?)/g;
+                let match;
+                while ((match = pairRegex.exec(up)) !== null) {
+                    const num = parseFloat(match[2].replace(',', '.'));
+                    if (!isNaN(num)) pairs.push(`${match[1]}:${num}`);
+                }
+                if (pairs.length > 0) return pairs.join('|');
+                const parts = up.split(/[|;,\s/]+/).map(p => p.trim()).filter(Boolean);
+                if (parts.length >= 2 && parts.every(p => /^-?\d+(?:[.,]\d+)?$/.test(p))) {
+                    return parts.slice(0, letters.length).map((p, i) => `${letters[i]}:${parseFloat(p.replace(',', '.'))}`).join('|');
+                }
+                const singleOpt = up.match(/[A-O]/);
+                return singleOpt ? singleOpt[0] : up;
+            }
             if (t === 'PG') {
                 const m = up.match(/[A-O]/);
                 return m ? m[0] : up.replace(/\s+/g, '');
@@ -18808,6 +19001,18 @@
                     opsiD: '',
                     opsiE: '',
                     kunci: ''
+                },
+                {
+                    no: 8,
+                    tipe: 'SJT',
+                    teks: 'Ketika mendapati siswa kesulitan memahami materi saat pembelajaran berlangsung, langkah terbaik yang Anda lakukan adalah ...',
+                    media: '',
+                    opsiA: 'Menunggu hingga jam pelajaran selesai baru memberi tugas tambahan',
+                    opsiB: 'Memberikan penjelasan ulang dengan contoh konkret dan menanyakan bagian yang belum dipahami',
+                    opsiC: 'Melakukan pendekatan personal dan menyesuaikan metode penjelasan secara langsung',
+                    opsiD: 'Meminta siswa membaca buku paket sendiri di rumah',
+                    opsiE: 'Meminta teman sebangkunya untuk menjelaskan seluruh materi',
+                    kunci: 'A:1|B:3|C:4|D:0|E:2'
                 }
             ];
         }
@@ -18839,6 +19044,7 @@
 
             const panduanRows = [
                 { 'Bagian / Tipe': 'PG', 'Keterangan': 'Pilihan Ganda (1 jawaban benar)', 'Format Opsi': 'Isi Opsi A s/d E (bisa tambah kolom Opsi F s/d O opsional)', 'Format Kunci': '1 huruf, contoh: B' },
+                { 'Bagian / Tipe': 'SJT', 'Keterangan': 'Situational Judgment Test / PG Berbobot per opsi', 'Format Opsi': 'Isi Opsi A s/d E (bisa juga tambah kolom Bobot A s/d Bobot E)', 'Format Kunci': 'Bobot per opsi, contoh: A:1|B:3|C:4|D:0|E:2' },
                 { 'Bagian / Tipe': 'PGM', 'Keterangan': 'Pilihan Ganda Majemuk (lebih dari 1 jawaban benar)', 'Format Opsi': 'Isi Opsi A s/d E (maks Opsi O)', 'Format Kunci': 'Gabungan huruf, contoh: AC atau A, C' },
                 { 'Bagian / Tipe': 'BS', 'Keterangan': 'Benar / Salah (banyak pernyataan)', 'Format Opsi': 'Tiap pernyataan ditulis di Opsi A, Opsi B, dst', 'Format Kunci': 'Urutan B/S sesuai Opsi A, B, C..., contoh: BSBS' },
                 { 'Bagian / Tipe': 'MJD', 'Keterangan': 'Menjodohkan', 'Format Opsi': 'Item soal kiri di Opsi A, B, C...; daftar pasangan [A] [B] ditulis di Teks Soal', 'Format Kunci': 'Urutan huruf pasangan baris A, B, C..., contoh: BCAD' },
@@ -19041,19 +19247,40 @@
                     norm[k.toString().trim().toLowerCase()] = row[k];
                 });
                 const teks = (norm['teks soal'] ?? norm['pertanyaan'] ?? norm['soal'] ?? '').toString().trim();
-                if (!teks) return;
-
-                const noVal = norm['no soal'] ?? norm['no'] ?? norm['nomor'] ?? (idx + 1);
-                const tipe = normalizeTipeSoalImport(norm['tipe'] ?? norm['tipe soal'] ?? 'PG');
-                const rawMedia = norm['link media'] ?? norm['media'] ?? norm['link gambar'] ?? norm['link video'] ?? norm['gambar'] ?? norm['gambar base64'] ?? norm['video'] ?? norm['audio'] ?? norm['url media'] ?? '';
+                const sjtWeightKey = typeof buildSjtKeyFromRowWeights === 'function' ? buildSjtKeyFromRowWeights(norm) : '';
+                const rawTipe = norm['tipe'] ?? norm['tipe soal'] ?? '';
                 const rawKunci = norm['kunci jawaban'] ?? norm['kunci'] ?? norm['jawaban'] ?? '';
+                const noVal = norm['no soal'] ?? norm['no'] ?? norm['nomor'] ?? '';
+
+                if (!teks) {
+                    const parsedNo = parseInt(noVal, 10);
+                    if (sjtWeightKey && !isNaN(parsedNo) && parsedNo > 0) {
+                        const keyOnlyObj = {
+                            no: parsedNo,
+                            tipe: 'SJT',
+                            teks: `[Update Kunci SJT] Soal No. ${parsedNo}`,
+                            gambar: '',
+                            kunci: sjtWeightKey,
+                            keysOnly: true
+                        };
+                        letters.forEach(l => { keyOnlyObj['opsi' + l] = ''; });
+                        result.push(keyOnlyObj);
+                    }
+                    return;
+                }
+
+                let tipe = normalizeTipeSoalImport(rawTipe || (sjtWeightKey ? 'SJT' : 'PG'));
+                if (sjtWeightKey && (!rawTipe || tipe === 'PG')) {
+                    tipe = 'SJT';
+                }
+                const rawMedia = norm['link media'] ?? norm['media'] ?? norm['link gambar'] ?? norm['link video'] ?? norm['gambar'] ?? norm['gambar base64'] ?? norm['video'] ?? norm['audio'] ?? norm['url media'] ?? '';
 
                 const obj = {
-                    no: parseInt(noVal, 10) || (result.length + 1),
+                    no: parseInt(noVal || (idx + 1), 10) || (result.length + 1),
                     tipe: tipe,
                     teks: teks,
                     gambar: normalizeMediaUrlImport(rawMedia),
-                    kunci: normalizeImportKunci(tipe, rawKunci)
+                    kunci: sjtWeightKey || normalizeImportKunci(tipe, rawKunci)
                 };
                 letters.forEach(l => {
                     const keyLong = 'opsi ' + l.toLowerCase();
@@ -19235,7 +19462,12 @@
                 return;
             }
 
-            if (statusEl) statusEl.textContent = `Berhasil membaca ${importedSoalPreviewList.length} soal. Periksa preview di bawah sebelum menyimpan.`;
+            const hasKeysOnly = importedSoalPreviewList.some(s => s && s.keysOnly);
+            if (statusEl) {
+                statusEl.textContent = hasKeysOnly
+                    ? `Berhasil membaca ${importedSoalPreviewList.length} kunci & bobot SJT. Menyimpan akan memperbarui Tipe (SJT) & Kunci Jawaban pada nomor soal terkait tanpa menghapus teks soal yang ada.`
+                    : `Berhasil membaca ${importedSoalPreviewList.length} soal. Periksa preview di bawah sebelum menyimpan.`;
+            }
             if (btn) {
                 btn.disabled = false;
                 btn.style.opacity = '1';
@@ -19278,7 +19510,7 @@
                     try {
                         const wb = XLSX.read(buffer, { type: 'array' });
                         const firstSheet = wb.Sheets[wb.SheetNames[0]];
-                        const rows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+                        const rows = extractSheetRowsSmart(firstSheet);
                         renderImportSoalPreview(parseExcelRowsToSoal(rows));
                     } catch (err) {
                         showNotification('Gagal membaca file Excel: ' + err.message, true);
@@ -19308,7 +19540,8 @@
                 return;
             }
             const mode = document.getElementById('importSoalMode') ? document.getElementById('importSoalMode').value : 'append';
-            const replaceExisting = mode === 'replace';
+            const isAllKeysOnly = importedSoalPreviewList.every(s => Boolean(s && s.keysOnly));
+            const replaceExisting = isAllKeysOnly ? false : (mode === 'replace');
             const btn = document.getElementById('btnSubmitImportSoal');
             const origHtml = btn ? btn.innerHTML : '';
             if (btn) {
@@ -19615,6 +19848,12 @@
                 kunciInput.placeholder = 'Contoh: 42 atau B';
                 kunciInput.removeAttribute('maxlength');
                 hintKunci.textContent = 'Hanya angka atau huruf saja. Gunakan pemisah | jika ada variasi kunci (contoh: 10|SEPULUH).';
+            } else if (tipe === 'SJT') {
+                opsiContainer.style.display = 'block';
+                lblKunci.textContent = 'Kunci & Bobot SJT (per opsi A–E)';
+                kunciInput.placeholder = 'Contoh: A:1|B:3|C:4|D:0|E:2';
+                kunciInput.removeAttribute('maxlength');
+                hintKunci.textContent = 'Masukkan bobot tiap pilihan (misal: A:1|B:3|C:4|D:0|E:2 atau 1|3|4|0|2).';
             } else if (tipe === 'PG') {
                 opsiContainer.style.display = 'block';
                 lblKunci.textContent = 'Kunci Jawaban (A/B/C/D/E)';
@@ -19718,12 +19957,14 @@
             btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Menyimpan...';
             btn.disabled = true;
 
+            const rawKunciInput = document.getElementById('formSoalKunci').value.toUpperCase();
+            const normalizedKunci = tipe === 'SJT' ? normalizeImportKunci('SJT', rawKunciInput) : rawKunciInput;
             const soalData = {
                 no: no,
                 tipe: tipe,
                 teks: teks,
                 gambar: document.getElementById('formSoalGambarInput').value.trim(),
-                kunci: document.getElementById('formSoalKunci').value.toUpperCase()
+                kunci: normalizedKunci
             };
             const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O'];
             for (let i = 0; i < 15; i++) {
